@@ -1,0 +1,696 @@
+// Rentora database schema (PostgreSQL + Prisma)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Role {
+  STUDENT
+  OWNER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum TokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum Gender {
+  FEMALE
+  MALE
+  NON_BINARY
+  PREFER_NOT_TO_SAY
+}
+
+enum ProfileVisibility {
+  PUBLIC // visible to signed-in students and (first name + college only) on the home page
+  STUDENTS_ONLY // visible only to signed-in students
+  HIDDEN // not shown in discovery
+}
+
+enum AccommodationType {
+  FLAT
+  PG
+  HOSTEL
+  ANY
+}
+
+enum RoomSharing {
+  PRIVATE_ROOM
+  SHARED_ROOM
+  ANY
+}
+
+enum SleepSchedule {
+  EARLY_BIRD
+  NIGHT_OWL
+  FLEXIBLE
+}
+
+enum StudyHabit {
+  QUIET_AT_HOME
+  GROUP_STUDY
+  STUDY_OUTSIDE
+  FLEXIBLE
+}
+
+enum SmokingHabit {
+  NON_SMOKER
+  OCCASIONAL
+  SMOKER
+}
+
+enum FoodHabit {
+  VEGETARIAN
+  EGGETARIAN
+  NON_VEGETARIAN
+  VEGAN
+  JAIN
+}
+
+enum SocialStyle {
+  INTROVERT
+  AMBIVERT
+  EXTROVERT
+}
+
+enum PetPreference {
+  NO_PETS
+  OK_WITH_PETS
+  HAVE_PETS
+}
+
+enum GuestPolicy {
+  RARELY
+  SOMETIMES
+  OFTEN
+}
+
+enum VerificationStatus {
+  NOT_SUBMITTED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum VerificationMethod {
+  COLLEGE_EMAIL
+  STUDENT_ID
+}
+
+enum RequestDecision {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OwnerType {
+  INDIVIDUAL
+  BROKER
+  PG_OPERATOR
+}
+
+enum PropertyType {
+  APARTMENT
+  INDEPENDENT_HOUSE
+  PG
+  HOSTEL
+  SHARED_ROOM
+  STUDIO
+}
+
+enum Furnishing {
+  FURNISHED
+  SEMI_FURNISHED
+  UNFURNISHED
+}
+
+enum ListingStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REMOVED
+}
+
+enum Availability {
+  AVAILABLE
+  UNAVAILABLE
+  RENTED
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  REMOVED
+}
+
+enum ConversationType {
+  ROOMMATE
+  ENQUIRY
+}
+
+enum NotificationType {
+  CONNECTION_REQUEST
+  CONNECTION_ACCEPTED
+  NEW_MESSAGE
+  PROPERTY_ENQUIRY
+  LISTING_APPROVED
+  LISTING_REJECTED
+  LISTING_REMOVED
+  VERIFICATION_APPROVED
+  VERIFICATION_REJECTED
+  ACCOUNT_UPDATE
+}
+
+enum ReportReason {
+  SPAM
+  SCAM_OR_FRAUD
+  FAKE_PROFILE
+  FAKE_LISTING
+  HARASSMENT
+  INAPPROPRIATE_CONTENT
+  MISLEADING_INFORMATION
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  DISMISSED
+}
+
+enum ContactCategory {
+  GENERAL
+  PROBLEM
+  LISTING
+  ACCOUNT
+  SAFETY
+}
+
+enum PlanAudience {
+  STUDENT
+  OWNER
+}
+
+// ───────────────────────────── Reference data ─────────────────────────────
+
+model Location {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  city      String
+  state     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  colleges         College[]
+  properties       Property[]
+  preferredBy      StudentProfile[] @relation("PreferredLocation")
+
+  @@unique([name, city])
+  @@index([city])
+}
+
+model College {
+  id         String    @id @default(cuid())
+  name       String    @unique
+  shortName  String?
+  slug       String    @unique
+  city       String
+  locationId String?
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+
+  students        StudentProfile[]
+  nearbyProperties Property[]
+}
+
+// ───────────────────────────── Accounts ─────────────────────────────
+
+model User {
+  id              String        @id @default(cuid())
+  email           String        @unique
+  passwordHash    String
+  role            Role
+  fullName        String
+  phone           String?
+  status          AccountStatus @default(ACTIVE)
+  statusReason    String?
+  emailVerifiedAt DateTime?
+  lastLoginAt     DateTime?
+  termsAcceptedAt DateTime
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  sessions       Session[]
+  tokens         AuthToken[]
+  studentProfile StudentProfile?
+  ownerProfile   OwnerProfile?
+
+  properties     Property[]
+  savedProperties SavedProperty[]
+  savedStudents  SavedStudent[]  @relation("Saver")
+  savedBy        SavedStudent[]  @relation("SavedTarget")
+
+  sentRequests     ConnectionRequest[] @relation("RequestSender")
+  receivedRequests ConnectionRequest[] @relation("RequestReceiver")
+
+  blocksMade     Block[] @relation("Blocker")
+  blocksReceived Block[] @relation("Blocked")
+
+  participations ConversationParticipant[]
+  messages       Message[]
+  enquiries      PropertyEnquiry[]
+  notifications  Notification[]
+
+  verificationRequests VerificationRequest[] @relation("VerificationApplicant")
+  verificationsReviewed VerificationRequest[] @relation("VerificationReviewer")
+
+  reportsMade        UserReport[]     @relation("UserReportReporter")
+  reportsAgainst     UserReport[]     @relation("UserReportTarget")
+  userReportsHandled UserReport[]     @relation("UserReportHandler")
+  propertyReports    PropertyReport[] @relation("PropertyReportReporter")
+  propertyReportsHandled PropertyReport[] @relation("PropertyReportHandler")
+
+  adminActions    AdminAction[]
+  contactMessages ContactMessage[]
+
+  @@index([role])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  persistent Boolean  @default(false)
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      TokenType
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+// ───────────────────────────── Profiles ─────────────────────────────
+
+model StudentProfile {
+  id                    String             @id @default(cuid())
+  userId                String             @unique
+  user                  User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName           String
+  photoUrl              String?
+  photoKey              String?
+  collegeId             String?
+  college               College?           @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  collegeOther          String?
+  course                String?
+  yearOfStudy           Int?
+  gender                Gender?
+  showGender            Boolean            @default(false)
+  currentLocation       String?
+  preferredLocationId   String?
+  preferredLocation     Location?          @relation("PreferredLocation", fields: [preferredLocationId], references: [id], onDelete: SetNull)
+  bio                   String?
+  budgetMin             Int?
+  budgetMax             Int?
+  moveInDate            DateTime?
+  accommodationType     AccommodationType?
+  roomSharing           RoomSharing?
+  lookingForRoommate    Boolean            @default(true)
+  visibility            ProfileVisibility  @default(STUDENTS_ONLY)
+  showOnHomePage        Boolean            @default(false)
+  verificationStatus    VerificationStatus @default(NOT_SUBMITTED)
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  preference RoommatePreference?
+
+  @@index([collegeId])
+  @@index([preferredLocationId])
+  @@index([visibility, lookingForRoommate])
+  @@index([budgetMin, budgetMax])
+  @@index([verificationStatus])
+}
+
+model RoommatePreference {
+  id               String          @id @default(cuid())
+  studentProfileId String          @unique
+  studentProfile   StudentProfile  @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  cleanliness      Int? // 1 (relaxed) .. 5 (very tidy)
+  noiseTolerance   Int? // 1 (needs quiet) .. 5 (noise is fine)
+  sleepSchedule    SleepSchedule?
+  studyHabit       StudyHabit?
+  smoking          SmokingHabit?
+  okWithSmoker     Boolean?
+  food             FoodHabit?
+  okWithNonVeg     Boolean?
+  socialStyle      SocialStyle?
+  pets             PetPreference?
+  guests           GuestPolicy?
+  drinkingOk       Boolean?
+  otherNotes       String?
+  updatedAt        DateTime        @updatedAt
+}
+
+model OwnerProfile {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName        String
+  ownerType          OwnerType          @default(INDIVIDUAL)
+  bio                String?
+  photoUrl           String?
+  photoKey           String?
+  verificationStatus VerificationStatus @default(NOT_SUBMITTED)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+}
+
+// ───────────────────────────── Properties ─────────────────────────────
+
+model Property {
+  id                  String        @id @default(cuid())
+  ownerId             String
+  owner               User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title               String
+  description         String
+  addressLine         String
+  showExactAddress    Boolean       @default(false)
+  locationId          String
+  location            Location      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  nearbyCollegeId     String?
+  nearbyCollege       College?      @relation(fields: [nearbyCollegeId], references: [id], onDelete: SetNull)
+  landmark            String?
+  rent                Int
+  deposit             Int
+  maintenance         Int?
+  propertyType        PropertyType
+  bedrooms            Int
+  bathrooms           Int
+  availableRooms      Int
+  furnishing          Furnishing
+  sharedAccommodation Boolean       @default(false)
+  amenities           String[]
+  rules               String?
+  availableFrom       DateTime
+  status              ListingStatus @default(PENDING)
+  availability        Availability  @default(AVAILABLE)
+  moderationNote      String?
+  moderatedAt         DateTime?
+  isFeatured          Boolean       @default(false)
+  featuredUntil       DateTime?
+  viewCount           Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  images    PropertyImage[]
+  savedBy   SavedProperty[]
+  enquiries PropertyEnquiry[]
+  reports   PropertyReport[]
+  conversations Conversation[]
+
+  @@index([status, availability])
+  @@index([locationId])
+  @@index([nearbyCollegeId])
+  @@index([rent])
+  @@index([ownerId])
+  @@index([createdAt])
+}
+
+model PropertyImage {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  url        String
+  storageKey String
+  altText    String?
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId, sortOrder])
+}
+
+model SavedProperty {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, propertyId])
+}
+
+model SavedStudent {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation("Saver", fields: [userId], references: [id], onDelete: Cascade)
+  savedUserId String
+  savedUser   User     @relation("SavedTarget", fields: [savedUserId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, savedUserId])
+}
+
+model PropertyEnquiry {
+  id             String       @id @default(cuid())
+  propertyId     String
+  property       Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  studentId      String
+  student        User         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  conversationId String       @unique
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message        String
+  createdAt      DateTime     @default(now())
+
+  @@unique([propertyId, studentId])
+}
+
+// ───────────────────────────── Social ─────────────────────────────
+
+model ConnectionRequest {
+  id          String           @id @default(cuid())
+  senderId    String
+  sender      User             @relation("RequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId  String
+  receiver    User             @relation("RequestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  status      ConnectionStatus @default(PENDING)
+  message     String?
+  respondedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status])
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+}
+
+model Conversation {
+  id            String           @id @default(cuid())
+  // Deterministic key: "<lowerUserId>:<higherUserId>:<propertyId|direct>" prevents duplicates.
+  key           String           @unique
+  type          ConversationType
+  propertyId    String?
+  property      Property?        @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  lastMessageAt DateTime         @default(now())
+  createdAt     DateTime         @default(now())
+
+  participants ConversationParticipant[]
+  messages     Message[]
+  enquiry      PropertyEnquiry?
+
+  @@index([lastMessageAt])
+}
+
+model ConversationParticipant {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime     @default(now())
+  joinedAt       DateTime     @default(now())
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  body           String
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  reports UserReport[]
+
+  @@index([conversationId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+// ───────────────────────────── Trust & safety ─────────────────────────────
+
+model VerificationRequest {
+  id           String             @id @default(cuid())
+  userId       String
+  user         User               @relation("VerificationApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  method       VerificationMethod
+  collegeEmail String?
+  studentIdNumber String?
+  documentKey  String? // private storage key, never publicly served
+  documentMime String?
+  notes        String?
+  status       RequestDecision    @default(PENDING)
+  reviewerId   String?
+  reviewer     User?              @relation("VerificationReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewNote   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime           @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+model UserReport {
+  id             String       @id @default(cuid())
+  reporterId     String
+  reporter       User         @relation("UserReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUserId String
+  reportedUser   User         @relation("UserReportTarget", fields: [reportedUserId], references: [id], onDelete: Cascade)
+  messageId      String?
+  message        Message?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  reason         ReportReason
+  details        String?
+  status         ReportStatus @default(OPEN)
+  resolutionNote String?
+  handledById    String?
+  handledBy      User?        @relation("UserReportHandler", fields: [handledById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model PropertyReport {
+  id             String       @id @default(cuid())
+  reporterId     String
+  reporter       User         @relation("PropertyReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  propertyId     String
+  property       Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  reason         ReportReason
+  details        String?
+  status         ReportStatus @default(OPEN)
+  resolutionNote String?
+  handledById    String?
+  handledBy      User?        @relation("PropertyReportHandler", fields: [handledById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model AdminAction {
+  id         String   @id @default(cuid())
+  adminId    String
+  admin      User     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  action     String
+  targetType String
+  targetId   String
+  reason     String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+}
+
+model ContactMessage {
+  id        String          @id @default(cuid())
+  userId    String?
+  user      User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name      String
+  email     String
+  subject   String
+  message   String
+  category  ContactCategory @default(GENERAL)
+  resolved  Boolean         @default(false)
+  createdAt DateTime        @default(now())
+
+  @@index([resolved, createdAt])
+}
+
+// ───────────────────────────── Monetization (inactive) ─────────────────────────────
+
+model SubscriptionPlan {
+  id           String       @id @default(cuid())
+  code         String       @unique
+  name         String
+  audience     PlanAudience
+  pricePaise   Int // configurable; nothing is charged while isActive = false
+  interval     String // "month" | "one_time"
+  features     String[]
+  isActive     Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
